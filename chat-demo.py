@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 class ChatMessage(TypedDict):
     role: Literal["user", "assistant"]
     content: str
+    
 
 
 def generate_openai_text(client: OpenAI, messages: list[ChatMessage]) -> str | None:
