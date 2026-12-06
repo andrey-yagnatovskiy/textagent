@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Textagent</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #172625;
+      background: #edf2ef;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, select, textarea { font: inherit; }
+    button, select { cursor: pointer; }
+    :focus-visible { outline: 3px solid #287b68; outline-offset: 3px; }
+
+    main {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      width: min(100%, 56rem);
+      height: 100vh;
+      height: 100dvh;
+      margin: auto;
+      background: #fff;
+      border-inline: 1px solid #d5e0dc;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem 1rem;
+      padding: 1rem clamp(1rem, 4vw, 2rem);
+      border-bottom: 1px solid #d5e0dc;
+    }
+
+    h1 { margin: 0; font-size: 1.4rem; letter-spacing: -.03em; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    select, button, textarea { border: 1px solid #aebfba; border-radius: .55rem; }
+    select, button { min-height: 2.75rem; padding: .45rem .7rem; background: white; color: inherit; }
+    select { max-width: 100%; }
+    button:disabled, select:disabled { cursor: default; opacity: .65; }
+
+    #dialog {
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      padding: 1.5rem clamp(1rem, 4vw, 2rem);
+    }
+
+    .empty { color: #526662; margin: auto; text-align: center; }
+    .message {
+      width: fit-content;
+      max-width: 92%;
+      padding: .75rem 1rem;
+      border-radius: .8rem;
+      background: #f0f3f2;
+      overflow-wrap: anywhere;
+    }
+
+    .message.user { align-self: flex-end; background: #dbefe6; }
+    .message p, details div { margin: .25rem 0 0; white-space: pre-wrap; }
+    .message strong { font-size: .85rem; }
+    details { margin-top: .6rem; }
+    summary { cursor: pointer; }
+
+    form { border-top: 1px solid #d5e0dc; padding: .75rem clamp(1rem, 4vw, 2rem) 1rem; }
+    label { color: #425854; font-size: .9rem; }
+    .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: end; }
+    textarea { width: 100%; padding: .65rem .75rem; resize: vertical; max-height: 30dvh; min-height: 2.75rem; }
+    button[type="submit"] { background: #12574a; border-color: #12574a; color: white; font-weight: 600; }
+    #status { color: #425854; margin: .3rem 0 0; min-height: 1.5em; font-size: .9rem; }
+    #status.error { color: #9c2a26; }
+
+    @media (max-width: 420px) {
+      header { align-items: start; flex-direction: column; }
+      .composer { grid-template-columns: 1fr; gap: .35rem; }
+      .composer button { justify-self: end; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Textagent</h1>
+      <div class="controls">
+        <label for="model">Модель</label>
+        <select id="model">
+          <option value="claude">Claude Sonnet 4.6</option>
+          <option value="gpt">GPT-4.1 mini</option>
+        </select>
+        <button id="reset" type="button">Новый чат</button>
+      </div>
+    </header>
+    <section id="dialog" role="log" aria-label="Диалог" tabindex="0"></section>
+    <form id="chat">
+      <label for="prompt">Сообщение</label>
+      <div class="composer">
+        <textarea id="prompt" rows="2" required maxlength="12000"></textarea>
+        <button id="send" type="submit">Отправить</button>
+      </div>
+      <p id="status" role="status"></p>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector("#chat");
+    const model = document.querySelector("#model");
+    const messageInput = document.querySelector("#prompt");
+    const statusLine = document.querySelector("#status");
+    const dialog = document.querySelector("#dialog");
+    const send = document.querySelector("#send");
+    const reset = document.querySelector("#reset");
+    const histories = { claude: [], gpt: [] };
+
+    function render() {
+      dialog.replaceChildren();
+      const history = histories[model.value];
+      if (!history.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "Напишите первое сообщение.";
+        dialog.append(empty);
+        return;
+      }
+
+      for (const message of history) {
+        const article = document.createElement("article");
+        article.className = "message " + message.role;
+        const author = document.createElement("strong");
+        author.textContent = message.role === "user" ? "Вы" : "Ассистент";
+        const body = document.createElement("p");
+        body.textContent = message.content;
+        article.append(author, body);
+        if (message.summary) {
+          const details = document.createElement("details");
+          const label = document.createElement("summary");
+          label.textContent = "Сводка рассуждений";
+          const summary = document.createElement("div");
+          summary.textContent = message.summary;
+          details.append(label, summary);
+          article.append(details);
+        }
+        dialog.append(article);
+      }
+      dialog.scrollTop = dialog.scrollHeight;
+    }
+
+    function setStatus(message = "", error = false) {
+      statusLine.textContent = message;
+      statusLine.classList.toggle("error", error);
+    }
+
+    model.addEventListener("change", () => {
+      setStatus();
+      render();
+    });
+
+    reset.addEventListener("click", () => {
+      histories[model.value] = [];
+      messageInput.value = "";
+      setStatus();
+      render();
+      messageInput.focus();
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const content = messageInput.value.trim();
+      if (!content || send.disabled) return;
+
+      const history = histories[model.value];
+      const message = { role: "user", content };
+      const messages = history.slice(-24).map(({ role, content }) => ({
+        role,
+        content: Array.from(content).slice(0, 12000).join("")
+      }));
+      messages.push(message);
+      model.disabled = reset.disabled = send.disabled = messageInput.readOnly = true;
+      setStatus("Модель готовит ответ…");
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: model.value, messages })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(typeof result.detail === "string" ? result.detail : "Проверьте сообщение и повторите.");
+        }
+        history.push(message, { role: "assistant", content: result.reply, summary: result.summary });
+        messageInput.value = "";
+        setStatus();
+        render();
+      } catch (error) {
+        setStatus(error instanceof TypeError || error instanceof SyntaxError
+          ? "Сервер не ответил. Попробуйте ещё раз."
+          : error.message, true);
+      } finally {
+        model.disabled = reset.disabled = send.disabled = messageInput.readOnly = false;
+        messageInput.focus();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

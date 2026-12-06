@@ -1,57 +1,13 @@
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
-from functools import partial
-from pathlib import Path
-from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
-from dotenv import load_dotenv
-from openai import OpenAI, OpenAIError
-from openai.types.chat import ChatCompletionMessageParam
+from openai import OpenAIError
 
-if TYPE_CHECKING:
-    from anthropic import Anthropic
-    from anthropic.types import MessageParam
+from textagent import ChatMessage, Model, Reply, load_api_key, open_model
 
 
-class ChatMessage(TypedDict):
-    role: Literal["user", "assistant"]
-    content: str
-    
-
-
-def generate_openai_text(client: OpenAI, messages: list[ChatMessage]) -> str | None:
-    completion = client.chat.completions.create(
-        model="gpt-4.1-mini",
-        messages=cast("list[ChatCompletionMessageParam]", messages),
-        store=False,
-    )
-    return completion.choices[0].message.content
-
-
-def generate_claude_text(client: Anthropic, messages: list[ChatMessage]) -> str:
-    from anthropic import APIError
-
-    try:
-        message = client.messages.create(
-            model="anthropic/claude-sonnet-4-6",
-            thinking={"type": "adaptive", "display": "summarized"},
-            max_tokens=2000,
-            messages=cast("list[MessageParam]", messages),
-        )
-    except APIError as error:
-        raise ValueError(error.message) from error
-
-    summary = "\n".join(
-        block.thinking for block in message.content if block.type == "thinking" and block.thinking
-    )
-    if summary:
-        print("Сводка рассуждений:", summary, sep="\n")
-    return "\n".join(block.text for block in message.content if block.type == "text")
-
-
-def run_chat(generate_reply: Callable[[list[ChatMessage]], str | None]) -> None:
+def run_chat(generate_reply: Callable[[list[ChatMessage]], Reply]) -> None:
     history: list[ChatMessage] = []
     print("Чат запущен. /exit — выйти.")
     while True:
@@ -62,10 +18,12 @@ def run_chat(generate_reply: Callable[[list[ChatMessage]], str | None]) -> None:
             if prompt:
                 user_message: ChatMessage = {"role": "user", "content": prompt}
                 reply = generate_reply([*history, user_message])
-                if not reply:
+                if reply.summary:
+                    print("Сводка рассуждений:", reply.summary, sep="\n")
+                if not reply.text:
                     raise ValueError("API не вернул текст ответа.")
-                history.extend([user_message, {"role": "assistant", "content": reply}])
-                print("Ассистент:", reply)
+                history.extend([user_message, {"role": "assistant", "content": reply.text}])
+                print("Ассистент:", reply.text)
         except (EOFError, KeyboardInterrupt):
             print()
             break
@@ -74,8 +32,7 @@ def run_chat(generate_reply: Callable[[list[ChatMessage]], str | None]) -> None:
 
 
 def main() -> None:
-    load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    api_key = load_api_key()
     if not api_key:
         raise SystemExit("Укажите OPENAI_API_KEY в файле .env или переменной окружения.")
 
@@ -92,19 +49,14 @@ def main() -> None:
         print()
         return
 
-    if choice == "2":
-        with OpenAI(api_key=api_key, base_url="https://api.proxyapi.ru/v1", timeout=30.0) as client:
-            run_chat(partial(generate_openai_text, client))
-    else:
-        try:
-            from anthropic import Anthropic
-        except ModuleNotFoundError as error:
-            if error.name != "anthropic":
-                raise
-            raise SystemExit("Для Claude нужен пакет anthropic. Обычная модель доступна через пункт 2.") from error
-
-        with Anthropic(api_key=api_key, base_url="https://api.proxyapi.ru") as client:
-            run_chat(partial(generate_claude_text, client))
+    model: Model = "gpt" if choice == "2" else "claude"
+    try:
+        with open_model(model, api_key) as generate_reply:
+            run_chat(generate_reply)
+    except ModuleNotFoundError as error:
+        if model != "claude" or error.name != "anthropic":
+            raise
+        raise SystemExit("Для Claude нужен пакет anthropic. Обычная модель доступна через пункт 2.") from error
 
 
 if __name__ == "__main__":
