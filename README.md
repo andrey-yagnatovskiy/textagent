@@ -51,3 +51,5 @@ OPENAI_API_KEY=your_proxyapi_key
 При неудачном обновлении открой историю развёртываний Coolify и верни последний рабочий образ через **Rollback**, если он доступен. Если предыдущий образ недоступен, отмени проблемный коммит отдельным коммитом в `main` и повтори деплой. После восстановления проверь `/health`, вход и ответ модели.
 
 [Сборка из Dockerfile](https://coolify.io/docs/applications/builds/dockerfile) · [Маршрутизация и порты](https://coolify.io/docs/core/networking-in-coolify)
+
+ок
